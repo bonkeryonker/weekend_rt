@@ -1,0 +1,225 @@
+/// Camera geometry and pixel sampling locations.
+use crate::util::vec3::Vec3;
+use crate::{hittable::HittableList, ray::Ray, util::ppm::PPM};
+use indicatif::ProgressBar;
+use std::fs::File;
+use std::io::{self, BufWriter, Write};
+use std::time::Duration;
+
+/// A camera viewport and the locations used to sample its pixels.
+pub struct Camera {
+    /// Height of the viewport in world units.
+    pub viewport_height: f64,
+    /// Width of the viewport in world units.
+    pub viewport_width: f64,
+    /// Distance from the camera center to the viewport.
+    pub focal_length: f64,
+    /// Position of the camera in world space.
+    pub camera_center: Vec3,
+    image_width: u32,
+    image_height: u32,
+    viewport_u: Vec3,
+    viewport_v: Vec3,
+    pixel_delta_u: Vec3,
+    pixel_delta_v: Vec3,
+    viewport_upper_left: Vec3,
+    pixel00_loc: Vec3,
+}
+
+impl Camera {
+    /// Camera settings used by the default sample render (400x225).
+    pub const TEST: Self = Self {
+        viewport_height: 2.0,
+        viewport_width: 32.0 / 9.0,
+        focal_length: 1.0,
+        camera_center: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        image_width: 400,
+        image_height: 225,
+        viewport_u: Vec3 {
+            x: 32.0 / 9.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        viewport_v: Vec3 {
+            x: 0.0,
+            y: -2.0,
+            z: 0.0,
+        },
+        pixel_delta_u: Vec3 {
+            x: 2.0 / 225.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        pixel_delta_v: Vec3 {
+            x: 0.0,
+            y: -2.0 / 225.0,
+            z: 0.0,
+        },
+        viewport_upper_left: Vec3 {
+            x: -16.0 / 9.0,
+            y: 1.0,
+            z: -1.0,
+        },
+        pixel00_loc: Vec3 {
+            x: -399.0 / 225.0,
+            y: 224.0 / 225.0,
+            z: -1.0,
+        },
+    };
+
+    /// Camera settings used by the sample scene at 4K resolution (3840x2160).
+    pub const BIG_TEST: Self = Self {
+        viewport_height: 2.0,
+        viewport_width: 32.0 / 9.0,
+        focal_length: 1.0,
+        camera_center: Vec3 {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        image_width: 3840,
+        image_height: 2160,
+        viewport_u: Vec3 {
+            x: 32.0 / 9.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        viewport_v: Vec3 {
+            x: 0.0,
+            y: -2.0,
+            z: 0.0,
+        },
+        pixel_delta_u: Vec3 {
+            x: 1.0 / 1080.0,
+            y: 0.0,
+            z: 0.0,
+        },
+        pixel_delta_v: Vec3 {
+            x: 0.0,
+            y: -1.0 / 1080.0,
+            z: 0.0,
+        },
+        viewport_upper_left: Vec3 {
+            x: -16.0 / 9.0,
+            y: 1.0,
+            z: -1.0,
+        },
+        pixel00_loc: Vec3 {
+            x: -16.0 / 9.0 + 1.0 / 2160.0,
+            y: 1.0 - 1.0 / 2160.0,
+            z: -1.0,
+        },
+    };
+
+    /// Creates a camera and calculates its viewport and pixel sampling offsets.
+    ///
+    /// `viewport_width` and `viewport_height` define viewport size, while
+    /// `image_width` and `image_height` determine pixel spacing.
+    pub fn new(
+        viewport_height: f64,
+        viewport_width: f64,
+        image_width: u32,
+        image_height: u32,
+        focal_length: f64,
+        camera_center: Vec3,
+    ) -> Self {
+        let viewport_u = Vec3::new(viewport_width, 0.0, 0.0);
+        let viewport_v = Vec3::new(0.0, -viewport_height, 0.0);
+        let pixel_delta_u = viewport_u / image_width as f64;
+        let pixel_delta_v = viewport_v / image_height as f64;
+        let viewport_upper_left =
+            camera_center - Vec3::new(0.0, 0.0, focal_length) - viewport_u / 2.0 - viewport_v / 2.0;
+        let pixel00_loc = viewport_upper_left + 0.5 * (pixel_delta_u + pixel_delta_v);
+
+        Self {
+            viewport_height,
+            viewport_width,
+            focal_length,
+            camera_center,
+            image_width,
+            image_height,
+            viewport_u,
+            viewport_v,
+            pixel_delta_u,
+            pixel_delta_v,
+            viewport_upper_left,
+            pixel00_loc,
+        }
+    }
+
+    /// Returns the world-space location of the center of the viewport's first pixel.
+    pub fn get_pixel_origin(&self) -> Vec3 {
+        self.pixel00_loc
+    }
+
+    /// Returns the world-space offset between horizontally adjacent pixels.
+    pub fn get_pixel_du(&self) -> Vec3 {
+        self.pixel_delta_u
+    }
+
+    /// Returns the world-space offset between vertically adjacent pixels.
+    pub fn get_pixel_dv(&self) -> Vec3 {
+        self.pixel_delta_v
+    }
+
+    /// Renders the configured camera view to a P3 PPM file.
+    ///
+    /// `filepath` is created or truncated, and `world` supplies the scene geometry.
+    pub fn render(&self, filepath: &str, world: HittableList) -> io::Result<()> {
+        if self.image_width == 0 || self.image_height == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Image dimensions must be greater than zero",
+            ));
+        }
+
+        let out_file = File::create(filepath)?;
+        let mut writer = BufWriter::new(out_file);
+
+        let headers = PPM {
+            bmp_type: "P3",
+            image_width: self.image_width,
+            image_height: self.image_height,
+            color_maxval: 255,
+        };
+
+        writeln!(writer, "{}", headers)?;
+
+        // Set up progress spinner
+        let progress = ProgressBar::new_spinner();
+        progress.set_message("Rendering...");
+        progress.enable_steady_tick(Duration::from_millis(100));
+
+        for j in 0..headers.image_height {
+            progress.set_message(format!("Rendering row {}/{}", j + 1, headers.image_height));
+            for i in 0..headers.image_width {
+                let pixel_center = self.get_pixel_origin()
+                    + (i as f64) * self.get_pixel_du()
+                    + (j as f64) * self.get_pixel_dv();
+                let ray_direction = pixel_center - self.camera_center;
+                let ray = Ray::new(self.camera_center, ray_direction);
+
+                let px_color = Ray::ray_color(ray, &world);
+                writeln!(writer, "{}", px_color)?;
+            }
+        }
+
+        writer.flush()?;
+        progress.finish_with_message("Render complete");
+        Ok(())
+    }
+
+    /// Gets image_width
+    pub fn image_width(&self) -> u32 {
+        self.image_width
+    }
+
+    /// Gets image_height
+    pub fn image_height(&self) -> u32 {
+        self.image_height
+    }
+}
