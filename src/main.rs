@@ -18,8 +18,8 @@ fn main() -> Result<(), std::io::Error>{
     world.add(Sphere::new(Vec3::new(0.0, 0.0, -1.0), 0.5));
     world.add(Sphere::new(Vec3::new(0.0, -100.5, -1.0), 100.0));
 
-    let camera = Camera::BIG_TEST;
+    let camera = Camera::TEST;
 
     println!("Rendering in {}x{}", camera.image_width(), camera.image_height());
-    camera.render("renders/big.ppm", world)
+    camera.render("renders/output.ppm", world)
 }
