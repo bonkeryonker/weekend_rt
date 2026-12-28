@@ -34,6 +34,17 @@ pub mod interval {
             self.min < x && x < self.max
         }
 
+        /// Returns `x` constrained to the interval bounds.
+        ///
+        /// Values below [`min`](Self::min) are returned as the minimum endpoint,
+        /// values above [`max`](Self::max) are returned as the maximum endpoint,
+        /// and values already within the bounds are unchanged.
+        pub fn clamp(&self, x: f64) -> f64 {
+            if x < self.min { return self.min; }
+            if x > self.max { return self.max; }
+            x // else return x
+        }
+
         /// An interval that contains no finite value.
         pub const EMPTY: Self = Self {
             min: f64::INFINITY,
@@ -79,6 +90,7 @@ pub mod ppm {
 
 /// RGB color values and color arithmetic.
 pub mod color {
+    use crate::util::interval::Interval;
     use crate::util::vec3::Vec3;
     use std::fmt;
     use std::ops;
@@ -99,19 +111,21 @@ pub mod color {
         ///
         /// Components are scaled to the 8-bit channel range.
         pub fn new(r: f64, g: f64, b: f64) -> Self {
+            let intensity = Interval::new(0.0, 0.999);
             Self {
-                r: (255.999 * r) as u8,
-                g: (255.999 * g) as u8,
-                b: (255.999 * b) as u8,
+                r: (256.0 * intensity.clamp(r)) as u8,
+                g: (256.0 * intensity.clamp(g)) as u8,
+                b: (256.0 * intensity.clamp(b)) as u8,
             }
         }
 
         /// Creates a color from the `x`, `y`, and `z` components of a vector.
         pub fn from_vec(v: Vec3) -> Self {
+            let intensity = Interval::new(0.0, 0.999);
             Self {
-                r: (255.999 * v.x) as u8,
-                g: (255.999 * v.y) as u8,
-                b: (255.999 * v.z) as u8,
+                r: (256.0 * intensity.clamp(v.x)) as u8,
+                g: (256.0 * intensity.clamp(v.y)) as u8,
+                b: (256.0 * intensity.clamp(v.z)) as u8,
             }
         }
     }

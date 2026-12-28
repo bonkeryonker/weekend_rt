@@ -18,6 +18,7 @@ pub struct Camera {
     pub camera_center: Vec3,
     image_width: u32,
     image_height: u32,
+    samples_per_pixel: u32,
     viewport_u: Vec3,
     viewport_v: Vec3,
     pixel_delta_u: Vec3,
@@ -39,6 +40,7 @@ impl Camera {
         },
         image_width: 400,
         image_height: 225,
+        samples_per_pixel: 10,
         viewport_u: Vec3 {
             x: 32.0 / 9.0,
             y: 0.0,
@@ -83,6 +85,7 @@ impl Camera {
         },
         image_width: 3840,
         image_height: 2160,
+        samples_per_pixel: 10,
         viewport_u: Vec3 {
             x: 32.0 / 9.0,
             y: 0.0,
@@ -142,6 +145,7 @@ impl Camera {
             camera_center,
             image_width,
             image_height,
+            samples_per_pixel: 10,
             viewport_u,
             viewport_v,
             pixel_delta_u,
