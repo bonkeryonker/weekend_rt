@@ -2,7 +2,7 @@ use crate::util::color::{self, Color};
 /// Camera geometry and pixel sampling locations.
 use crate::util::vec3::Vec3;
 use crate::{hittable::HittableList, ray::Ray, util::ppm::PPM};
-use indicatif::ProgressBar;
+use indicatif::{ProgressBar, ProgressStyle};
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::thread::current;
@@ -203,6 +203,11 @@ impl Camera {
 
         // Set up progress spinner
         let progress = ProgressBar::new_spinner();
+        progress.set_style(
+            ProgressStyle::with_template("{spinner:.green} {msg}")
+                .unwrap()
+                .tick_strings(&["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", "✓"])
+        );
         progress.set_message("Rendering...");
         progress.enable_steady_tick(Duration::from_millis(100));
 
