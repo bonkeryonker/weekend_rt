@@ -19,6 +19,7 @@ pub struct Camera {
     image_width: u32,
     image_height: u32,
     samples_per_pixel: u32,
+    pixel_samples_scale: f64,
     viewport_u: Vec3,
     viewport_v: Vec3,
     pixel_delta_u: Vec3,
@@ -41,6 +42,7 @@ impl Camera {
         image_width: 400,
         image_height: 225,
         samples_per_pixel: 10,
+        pixel_samples_scale: 1.0 / 10.0,
         viewport_u: Vec3 {
             x: 32.0 / 9.0,
             y: 0.0,
@@ -86,6 +88,7 @@ impl Camera {
         image_width: 3840,
         image_height: 2160,
         samples_per_pixel: 10,
+        pixel_samples_scale: 1.0 / 10.0,
         viewport_u: Vec3 {
             x: 32.0 / 9.0,
             y: 0.0,
@@ -137,6 +140,8 @@ impl Camera {
         let viewport_upper_left =
             camera_center - Vec3::new(0.0, 0.0, focal_length) - viewport_u / 2.0 - viewport_v / 2.0;
         let pixel00_loc = viewport_upper_left + 0.5 * (pixel_delta_u + pixel_delta_v);
+        let samples_per_pixel = 10;
+        let pixel_samples_scale = 1.0 / samples_per_pixel as f64;
 
         Self {
             viewport_height,
@@ -145,7 +150,8 @@ impl Camera {
             camera_center,
             image_width,
             image_height,
-            samples_per_pixel: 10,
+            samples_per_pixel,
+            pixel_samples_scale,
             viewport_u,
             viewport_v,
             pixel_delta_u,
