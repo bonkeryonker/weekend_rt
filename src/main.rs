@@ -21,5 +21,5 @@ fn main() -> Result<(), std::io::Error>{
     let camera = Camera::TEST;
 
     println!("Rendering in {}x{}", camera.image_width(), camera.image_height());
-    camera.render("renders/big.ppm", world)
+    camera.render("renders/aa.ppm", world)
 }

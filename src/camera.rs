@@ -1,9 +1,11 @@
+use crate::util::color::{self, Color};
 /// Camera geometry and pixel sampling locations.
 use crate::util::vec3::Vec3;
 use crate::{hittable::HittableList, ray::Ray, util::ppm::PPM};
 use indicatif::ProgressBar;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
+use std::thread::current;
 use std::time::Duration;
 
 /// A camera viewport and the locations used to sample its pixels.
@@ -41,8 +43,8 @@ impl Camera {
         },
         image_width: 400,
         image_height: 225,
-        samples_per_pixel: 10,
-        pixel_samples_scale: 1.0 / 10.0,
+        samples_per_pixel: 100,
+        pixel_samples_scale: 1.0 / 100.0,
         viewport_u: Vec3 {
             x: 32.0 / 9.0,
             y: 0.0,
@@ -87,8 +89,8 @@ impl Camera {
         },
         image_width: 3840,
         image_height: 2160,
-        samples_per_pixel: 10,
-        pixel_samples_scale: 1.0 / 10.0,
+        samples_per_pixel: 100,
+        pixel_samples_scale: 1.0 / 100.0,
         viewport_u: Vec3 {
             x: 32.0 / 9.0,
             y: 0.0,
@@ -204,16 +206,49 @@ impl Camera {
         progress.set_message("Rendering...");
         progress.enable_steady_tick(Duration::from_millis(100));
 
+        // Check if pixel_samples_scale is scaled correctly based on samples_per_pixel.
+        // If it isn't we'll do a dirty hack below to fix it.
+        // (This should never happen under normal use)
+        let correct_sample_scaling = self.pixel_samples_scale == (1.0 / self.samples_per_pixel as f64);
+        if !correct_sample_scaling {
+            eprintln!("Incorrect pixel sample scaling.\n(pixel_samples_scale should be the reciprocal of samples_per_pixel)");
+            eprintln!("Correcting...");
+        }
+
         for j in 0..headers.image_height {
             progress.set_message(format!("Rendering row {}/{}", j + 1, headers.image_height));
-            for i in 0..headers.image_width {
-                let pixel_center = self.get_pixel_origin()
-                    + (i as f64) * self.get_pixel_du()
-                    + (j as f64) * self.get_pixel_dv();
-                let ray_direction = pixel_center - self.camera_center;
-                let ray = Ray::new(self.camera_center, ray_direction);
+            for i in 0..headers.image_width {               
+                let mut r_sum = 0.0;
+                let mut g_sum = 0.0;
+                let mut b_sum = 0.0;
+                for _sample in 0..self.samples_per_pixel {
+                    let current_sample = Ray::ray_color(self.get_ray(i,j), &world);
+                    r_sum += current_sample.r as f64;
+                    g_sum += current_sample.g as f64;
+                    b_sum += current_sample.b as f64;
+                }
 
-                let px_color = Ray::ray_color(ray, &world);
+                // Dirty hack to check if the pixel_sample_scale is not scaled properly with the
+                // samples_per_pixel.
+                // This should only happen in cases where the user manually changes the `samples_per_pixel`
+                // value of one of camera presets without updating its `pixel_samples_scale`. 
+                let px_color: Color;
+                if !correct_sample_scaling {
+                    let corrected_samples_scale = 1.0 / self.samples_per_pixel as f64;
+                    px_color = Color {
+                        r: (r_sum * corrected_samples_scale) as u8,
+                        g: (g_sum * corrected_samples_scale) as u8,
+                        b: (b_sum * corrected_samples_scale) as u8,
+                    };
+                }
+                else {
+                    px_color = Color {
+                    r: (r_sum * self.pixel_samples_scale) as u8,
+                    g: (g_sum * self.pixel_samples_scale) as u8,
+                    b: (b_sum * self.pixel_samples_scale) as u8,
+                };
+                }
+                
                 writeln!(writer, "{}", px_color)?;
             }
         }
@@ -231,5 +266,24 @@ impl Camera {
     /// Gets image_height
     pub fn image_height(&self) -> u32 {
         self.image_height
+    }
+
+    /// Construct a camera ray originiating from the origin and directed at a randomly sampled
+    /// point around the pixel location (i,j).
+    fn get_ray(&self, i: u32, j: u32) -> Ray {
+        let offset = Camera::sample_square();
+        let pixel_sample = self.pixel00_loc
+                                + ((i as f64 + offset.x) * self.pixel_delta_u)
+                                + ((j as f64 + offset.y) * self.pixel_delta_v);
+        
+        let ray_origin = self.camera_center;
+        let ray_direction = pixel_sample - ray_origin;
+
+        Ray::new(ray_origin, ray_direction)
+    }
+
+    /// Returns the vector to a random point in the \[-.5, -.5\] to \[+.5,+.5\] unit square.
+    fn sample_square() -> Vec3 {
+        Vec3::new(rand::random::<f64>() - 0.5, rand::random::<f64>() - 0.5, 0.0)
     }
 }
